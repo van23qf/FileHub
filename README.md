@@ -98,19 +98,31 @@ cargo tauri build --bundles appimage
 - `.github/workflows/ci.yml`：在推送到 `master` / `main`、创建 Pull Request 或手动触发时，于 Windows 与 Linux 双平台执行前端语法检查、配置校验、Rust 格式检查、Clippy 与测试。
 - `.github/workflows/release.yml`：推送 `v*` 标签或手动触发时，构建 Windows x64（MSI、NSIS 安装程序）与 Linux x64（deb、AppImage），生成 `SHA256SUMS.txt`，并创建或更新对应的 GitHub Release。
 
-发布新版本的步骤：
+### 一键发布
 
-1. 同步修改 `src-tauri/Cargo.toml` 与 `src-tauri/tauri.conf.json` 中的 `version`，提交并推送到远端。
-2. 创建与版本一致的标签并推送，例如：
+在 `master` 或 `main` 分支且工作区干净时执行：
 
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
+```powershell
+.\scripts\release.ps1 0.1.2
+```
 
-3. 等待 `Release` 工作流完成，在仓库的 Releases 页面下载安装包。
+Linux / macOS 使用 PowerShell 7：
 
-也可以在 Actions 的 `Release` 工作流中点击 **Run workflow**，填写已有标签后重新构建并发布。标签必须与两个版本字段一致，否则工作流会在发布前校验阶段失败。
+```bash
+pwsh ./scripts/release.ps1 0.1.2
+```
+
+脚本会自动同步 `src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 和 `src-tauri/Cargo.lock` 中的版本号，提交并推送分支，创建并推送 `v0.1.2` 标签，从而触发 `Release` 工作流构建安装包。
+
+如果某个版本此前推送过标签但构建失败，需要重新发布同一版本，可显式覆盖标签：
+
+```powershell
+.\scripts\release.ps1 0.1.1 -MoveTag
+```
+
+脚本默认拒绝脏工作区和已存在的远端标签，避免误覆盖已发布版本。执行前请先提交脚本及当前代码修改。
+
+也可以在 Actions 的 `Release` 工作流中点击 **Run workflow**，填写已有标签后重新构建并发布。
 
 当前未配置代码签名，Windows 安装包首次运行时可能触发 SmartScreen 提示；Linux 安装包请根据发行版要求授予可执行权限。
 
