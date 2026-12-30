@@ -1,4 +1,4 @@
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use encoding_rs::GB18030;
 use serde::Serialize;
 use std::{
@@ -151,15 +151,15 @@ fn read_entries(
     directories_only: bool,
     include_children: bool,
 ) -> Result<Vec<FileEntry>, String> {
-    let metadata = fs::metadata(path)
-        .map_err(|error| format!("无法访问“{}”：{}", path.display(), error))?;
+    let metadata =
+        fs::metadata(path).map_err(|error| format!("无法访问“{}”：{}", path.display(), error))?;
     if !metadata.is_dir() {
         return Err(format!("“{}”不是文件夹", path.display()));
     }
 
     let mut entries = Vec::new();
-    let iterator = fs::read_dir(path)
-        .map_err(|error| format!("无法读取“{}”：{}", path.display(), error))?;
+    let iterator =
+        fs::read_dir(path).map_err(|error| format!("无法读取“{}”：{}", path.display(), error))?;
 
     for item in iterator.flatten() {
         let entry_path = item.path();
@@ -337,13 +337,7 @@ fn collect_quick_access() -> Vec<SystemLocation> {
         for base in &bases {
             let candidate = base.join(directory);
             if candidate.is_dir() {
-                push_quick_location(
-                    &mut locations,
-                    &mut known_paths,
-                    label,
-                    icon,
-                    candidate,
-                );
+                push_quick_location(&mut locations, &mut known_paths, label, icon, candidate);
                 break;
             }
         }
@@ -707,8 +701,7 @@ fn preview_shell(
 #[tauri::command]
 async fn get_file_preview(path: String) -> Result<FilePreview, String> {
     let target = PathBuf::from(&path);
-    let metadata =
-        fs::metadata(&target).map_err(|error| format!("无法读取文件信息：{error}"))?;
+    let metadata = fs::metadata(&target).map_err(|error| format!("无法读取文件信息：{error}"))?;
     if metadata.is_dir() {
         return Err("文件夹不能使用文件预览".to_string());
     }
@@ -744,11 +737,8 @@ async fn get_file_preview(path: String) -> Result<FilePreview, String> {
         return Ok(preview);
     }
 
-    let known_text = extension
-        .as_deref()
-        .map(is_text_extension)
-        .unwrap_or(false)
-        || is_known_text_name(&name);
+    let known_text =
+        extension.as_deref().map(is_text_extension).unwrap_or(false) || is_known_text_name(&name);
 
     let mut buffer = Vec::with_capacity(MAX_TEXT_BYTES.min(metadata.len() as usize) + 1);
     File::open(&target)
