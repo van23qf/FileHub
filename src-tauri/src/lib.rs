@@ -66,6 +66,18 @@ fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+fn path_identity(path: &Path) -> String {
+    let value = path_string(path);
+    #[cfg(target_os = "windows")]
+    {
+        value.replace('/', "\\").to_lowercase()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        value
+    }
+}
+
 fn extension_of(path: &Path) -> Option<String> {
     path.extension()
         .and_then(|value| value.to_str())
@@ -190,7 +202,7 @@ fn push_quick_location(
         return;
     }
 
-    let normalized = path_string(&path).to_lowercase();
+    let normalized = path_identity(&path);
     if known_paths.iter().any(|item| item == &normalized) {
         return;
     }
@@ -201,6 +213,75 @@ fn push_quick_location(
         path: path_string(&path),
         icon: icon.to_string(),
     });
+}
+
+#[cfg(target_os = "linux")]
+fn xdg_user_directory(home: &Path, key: &str) -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(key)
+        .map(PathBuf::from)
+        .filter(|value| value.is_absolute())
+    {
+        return Some(path);
+    }
+
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|value| value.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let contents = fs::read_to_string(config_home.join("user-dirs.dirs")).ok()?;
+
+    for line in contents.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((entry_key, raw_value)) = line.split_once('=') else {
+            continue;
+        };
+        if entry_key.trim() != key {
+            continue;
+        }
+        return parse_xdg_user_directory(raw_value.trim(), home);
+    }
+
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn parse_xdg_user_directory(raw_value: &str, home: &Path) -> Option<PathBuf> {
+    let value = raw_value
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or(raw_value);
+    let mut unescaped = String::with_capacity(value.len());
+    let mut characters = value.chars();
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            unescaped.push(character);
+            continue;
+        }
+        match characters.next() {
+            Some('\\') => unescaped.push('\\'),
+            Some('"') => unescaped.push('"'),
+            Some('$') => unescaped.push('$'),
+            Some(other) => {
+                unescaped.push('\\');
+                unescaped.push(other);
+            }
+            None => unescaped.push('\\'),
+        }
+    }
+
+    let expanded = if unescaped == "$HOME" || unescaped == "${HOME}" {
+        Some(home.to_path_buf())
+    } else {
+        unescaped
+            .strip_prefix("$HOME/")
+            .or_else(|| unescaped.strip_prefix("${HOME}/"))
+            .map(|relative| home.join(relative))
+    };
+    let path = expanded.unwrap_or_else(|| PathBuf::from(unescaped));
+    path.is_absolute().then_some(path)
 }
 
 fn collect_quick_access() -> Vec<SystemLocation> {
@@ -219,26 +300,40 @@ fn collect_quick_access() -> Vec<SystemLocation> {
         home.clone(),
     );
 
-    let mut bases = vec![home];
-    if let Some(one_drive) = std::env::var_os("OneDrive")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-    {
-        if one_drive.is_dir() {
-            bases.push(one_drive);
+    #[cfg(target_os = "windows")]
+    let bases = {
+        let mut values = vec![home.clone()];
+        if let Some(one_drive) = std::env::var_os("OneDrive")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+        {
+            if one_drive.is_dir() {
+                values.push(one_drive);
+            }
         }
-    }
+        values
+    };
+    #[cfg(not(target_os = "windows"))]
+    let bases = vec![home.clone()];
 
     let shortcuts = [
-        ("桌面", "Desktop", "desktop"),
-        ("文档", "Documents", "documents"),
-        ("下载", "Downloads", "downloads"),
-        ("图片", "Pictures", "pictures"),
-        ("音乐", "Music", "music"),
-        ("视频", "Videos", "videos"),
+        ("桌面", "Desktop", "desktop", "XDG_DESKTOP_DIR"),
+        ("文档", "Documents", "documents", "XDG_DOCUMENTS_DIR"),
+        ("下载", "Downloads", "downloads", "XDG_DOWNLOAD_DIR"),
+        ("图片", "Pictures", "pictures", "XDG_PICTURES_DIR"),
+        ("音乐", "Music", "music", "XDG_MUSIC_DIR"),
+        ("视频", "Videos", "videos", "XDG_VIDEOS_DIR"),
     ];
 
-    for (label, directory, icon) in shortcuts {
+    for (label, directory, icon, xdg_key) in shortcuts {
+        #[cfg(target_os = "linux")]
+        if let Some(candidate) = xdg_user_directory(&home, xdg_key).filter(|path| path.is_dir()) {
+            push_quick_location(&mut locations, &mut known_paths, label, icon, candidate);
+            continue;
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = xdg_key;
+
         for base in &bases {
             let candidate = base.join(directory);
             if candidate.is_dir() {
@@ -274,7 +369,127 @@ fn collect_drives() -> Vec<SystemLocation> {
     drives
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+fn unescape_mount_path(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let is_octal_escape = bytes[index] == b'\\'
+            && index + 3 < bytes.len()
+            && bytes[index + 1..=index + 3]
+                .iter()
+                .all(|value| (b'0'..=b'7').contains(value));
+        if is_octal_escape {
+            let value = ((bytes[index + 1] - b'0') << 6)
+                | ((bytes[index + 2] - b'0') << 3)
+                | (bytes[index + 3] - b'0');
+            output.push(value);
+            index += 4;
+        } else {
+            output.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&output).into_owned()
+}
+
+#[cfg(target_os = "linux")]
+fn is_pseudo_filesystem(fs_type: &str) -> bool {
+    fs_type.starts_with("cgroup")
+        || matches!(
+            fs_type,
+            "proc"
+                | "sysfs"
+                | "devtmpfs"
+                | "devpts"
+                | "tmpfs"
+                | "pstore"
+                | "securityfs"
+                | "debugfs"
+                | "tracefs"
+                | "configfs"
+                | "fusectl"
+                | "mqueue"
+                | "hugetlbfs"
+                | "autofs"
+                | "efivarfs"
+                | "binfmt_misc"
+                | "ramfs"
+                | "rpc_pipefs"
+                | "nsfs"
+                | "fuse.portal"
+                | "fuse.gvfsd-fuse"
+        )
+}
+
+#[cfg(target_os = "linux")]
+fn is_user_visible_mount(path: &Path) -> bool {
+    !path.starts_with("/mnt/wsl")
+        && !path.starts_with("/mnt/wslg")
+        && ["/media", "/mnt", "/run/media"]
+            .iter()
+            .any(|base| path == Path::new(*base) || path.starts_with(*base))
+}
+
+#[cfg(target_os = "linux")]
+fn mount_display_name(path: &Path) -> String {
+    let label = path
+        .file_name()
+        .map(|value| value.to_string_lossy().into_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| path_string(path));
+    format!("挂载点 ({label})")
+}
+
+#[cfg(target_os = "linux")]
+fn collect_drives() -> Vec<SystemLocation> {
+    let mut drives = vec![SystemLocation {
+        name: "根目录".to_string(),
+        path: "/".to_string(),
+        icon: "drive".to_string(),
+    }];
+    let mut known_paths = vec!["/".to_string()];
+
+    let Ok(mounts) = fs::read_to_string("/proc/self/mounts") else {
+        return drives;
+    };
+
+    for line in mounts.lines() {
+        let mut fields = line.split_whitespace();
+        let _device = fields.next();
+        let Some(raw_mount_point) = fields.next() else {
+            continue;
+        };
+        let Some(fs_type) = fields.next() else {
+            continue;
+        };
+        if is_pseudo_filesystem(fs_type) {
+            continue;
+        }
+
+        let mount_point = unescape_mount_path(raw_mount_point);
+        let path = PathBuf::from(&mount_point);
+        if !is_user_visible_mount(&path) || !path.is_dir() {
+            continue;
+        }
+        if known_paths.iter().any(|item| item == &mount_point) {
+            continue;
+        }
+
+        known_paths.push(mount_point.clone());
+        drives.push(SystemLocation {
+            name: mount_display_name(&path),
+            path: mount_point,
+            icon: "drive".to_string(),
+        });
+    }
+
+    drives[1..].sort_by(|left, right| left.path.cmp(&right.path));
+    drives
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn collect_drives() -> Vec<SystemLocation> {
     vec![SystemLocation {
         name: "根目录".to_string(),
@@ -595,9 +810,27 @@ fn reveal_in_explorer(app: tauri::AppHandle, path: String) -> Result<(), String>
     if !target.exists() {
         return Err("目标文件或文件夹已不存在".to_string());
     }
-    app.opener()
-        .reveal_item_in_dir(target)
-        .map_err(|error| format!("无法在系统资源管理器中定位：{error}"))
+    if let Err(error) = app.opener().reveal_item_in_dir(target) {
+        #[cfg(target_os = "linux")]
+        {
+            let folder = if target.is_dir() {
+                target
+            } else {
+                target.parent().unwrap_or(target)
+            };
+            return app
+                .opener()
+                .open_path(path_string(folder), None::<&str>)
+                .map_err(|fallback_error| {
+                    format!("无法在文件管理器中定位：{error}；打开所在文件夹失败：{fallback_error}")
+                });
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            return Err(format!("无法在文件管理器中定位：{error}"));
+        }
+    }
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

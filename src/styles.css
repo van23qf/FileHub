@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Ubuntu", "Cantarell", sans-serif;
   font-size: 14px;
   line-height: 1.45;
   font-weight: 400;
@@ -230,7 +230,7 @@ html.is-maximized .app-shell {
 }
 
 .brand-name {
-  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", "Ubuntu", "Cantarell", sans-serif;
   font-size: 14px;
   font-weight: 650;
   letter-spacing: 0.01em;
@@ -853,7 +853,7 @@ html.is-maximized .app-shell {
   border-radius: 4px;
   background: var(--bg-subtle);
   color: var(--text-tertiary);
-  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Noto Sans CJK SC", "Noto Sans SC", "Ubuntu", "Cantarell", sans-serif;
   font-size: 9.5px;
   line-height: 1.25;
   white-space: nowrap;
@@ -932,7 +932,7 @@ p {
 #preview-name {
   overflow: hidden;
   color: var(--text);
-  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", "Ubuntu", "Cantarell", sans-serif;
   font-size: 20px;
   font-weight: 620;
   letter-spacing: -0.015em;
@@ -1345,7 +1345,7 @@ p {
 .directory-preview h3 {
   margin: 0 0 7px;
   color: var(--text);
-  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", "Ubuntu", "Cantarell", sans-serif;
   font-size: 17px;
   font-weight: 620;
   letter-spacing: -0.01em;

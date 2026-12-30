@@ -1,6 +1,11 @@
 const tauriCore = window.__TAURI__?.core;
 const invoke = tauriCore?.invoke ? tauriCore.invoke.bind(tauriCore) : null;
 const currentWindow = window.__TAURI__?.window?.getCurrentWindow?.() ?? null;
+const platformName = navigator.userAgentData?.platform || navigator.platform || "";
+const isWindows = /^Win/i.test(platformName);
+const isMacOS = /^Mac/i.test(platformName);
+const fileManagerName = isWindows ? "Windows 资源管理器" : isMacOS ? "访达" : "文件管理器";
+const computerLabel = isWindows ? "此电脑" : "计算机";
 
 const THEME_STORAGE_KEY = "filehub.theme";
 const VIEW_STORAGE_KEY = "filehub.view";
@@ -144,6 +149,7 @@ function normalizePath(input) {
   if (!value) return "";
   if (value === "/") return "/";
   if (/^[A-Za-z]:[\\/]*$/.test(value)) return `${value.slice(0, 2)}\\`;
+  if (!isWindowsStyle(value)) return value.replace(/\/+$/, "") || "/";
   const trimmed = value.replace(/[\\/]+$/, "");
   if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}\\`;
   return trimmed || value;
@@ -151,12 +157,12 @@ function normalizePath(input) {
 
 function isWindowsStyle(input) {
   const value = String(input ?? "");
-  return /^[A-Za-z]:/.test(value) || value.includes("\\");
+  return /^[A-Za-z]:(?:[\\/]|$)/.test(value) || value.startsWith("\\\\");
 }
 
 function pathKey(input) {
   const value = normalizePath(input);
-  return isWindowsStyle(value) ? value.replaceAll("/", "\\").toLowerCase() : value.toLowerCase();
+  return isWindowsStyle(value) ? value.replaceAll("/", "\\").toLowerCase() : value;
 }
 
 function samePath(left, right) {
@@ -185,8 +191,13 @@ function joinFsPath(base, name) {
 function getParentPath(input) {
   const normalized = normalizePath(input);
   if (normalized === "/" || /^[A-Za-z]:\\$/.test(normalized)) return null;
-  const trimmed = normalized.replace(/[\\/]+$/, "");
-  const separatorIndex = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  const windowsStyle = isWindowsStyle(normalized);
+  const trimmed = windowsStyle
+    ? normalized.replace(/[\\/]+$/, "")
+    : normalized.replace(/\/+$/, "");
+  const separatorIndex = windowsStyle
+    ? Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"))
+    : trimmed.lastIndexOf("/");
   if (separatorIndex < 0) return null;
   const parent = trimmed.slice(0, separatorIndex);
   if (/^[A-Za-z]:$/.test(parent)) return `${parent}\\`;
@@ -197,7 +208,7 @@ function getParentPath(input) {
 function getBaseName(input) {
   const normalized = normalizePath(input);
   if (normalized === "/" || /^[A-Za-z]:\\$/.test(normalized)) return normalized;
-  const parts = normalized.split(/[\\/]/).filter(Boolean);
+  const parts = normalized.split(isWindowsStyle(normalized) ? /[\\/]/ : "/").filter(Boolean);
   return parts.at(-1) || normalized;
 }
 
@@ -489,7 +500,7 @@ function renderTree() {
   const pcNode = createTreeNode({
     path: "__computer__",
     key: "__computer__",
-    name: "此电脑",
+    name: computerLabel,
     iconName: "monitor",
     tone: "drive",
     hasChildren: drives.length > 0,
@@ -629,7 +640,9 @@ async function revealPathInTree(targetPath) {
   }
 
   const driveNodes = [...state.treeNodes.values()].filter((node) => node.kind === "drive");
-  const rootNode = driveNodes.find((node) => isPathInside(targetPath, node.path));
+  const rootNode = driveNodes
+    .filter((node) => isPathInside(targetPath, node.path))
+    .sort((left, right) => pathKey(right.path).length - pathKey(left.path).length)[0];
   if (!rootNode) {
     updateSidebarSelection();
     return;
@@ -839,8 +852,8 @@ function updatePreviewActions() {
     els.openButton.setAttribute("aria-label", "使用系统默认应用打开");
   }
   els.revealButton.innerHTML = `${icon("locate")}<span>定位</span>`;
-  els.revealButton.title = "在系统资源管理器中显示";
-  els.revealButton.setAttribute("aria-label", "在系统资源管理器中显示");
+  els.revealButton.title = `在${fileManagerName}中显示`;
+  els.revealButton.setAttribute("aria-label", `在${fileManagerName}中显示`);
 }
 
 function previewMetaBar(items) {
@@ -886,7 +899,7 @@ function renderDirectoryPreview(entry, token) {
       <p>${summary}</p>
       <div class="state-actions">
         <button type="button" class="primary-button" data-action="preview-open">${icon("folderOpen")}<span>打开文件夹</span></button>
-        <button type="button" class="secondary-button" data-action="preview-reveal">${icon("locate")}<span>在资源管理器中显示</span></button>
+        <button type="button" class="secondary-button" data-action="preview-reveal">${icon("locate")}<span>在${fileManagerName}中显示</span></button>
       </div>
       <p class="state-note">${escapeHtml(entry.path)}</p>
     </div>`;
@@ -977,7 +990,7 @@ function renderUnsupportedPreview(preview, isSizeLimit = false) {
       <p>${escapeHtml(message)}</p>
       <div class="state-actions">
         <button type="button" class="primary-button" data-action="preview-open">${icon("external")}<span>使用默认应用打开</span></button>
-        <button type="button" class="secondary-button" data-action="preview-reveal">${icon("locate")}<span>在资源管理器中显示</span></button>
+        <button type="button" class="secondary-button" data-action="preview-reveal">${icon("locate")}<span>在${fileManagerName}中显示</span></button>
       </div>
       <p class="state-note">${escapeHtml(formatSize(preview.size))} · 修改于 ${escapeHtml(formatDate(preview.modified))}</p>
     </div>`;
@@ -987,7 +1000,7 @@ function renderPreviewError(payload, canRetry = true) {
   const message = payload.message || "读取此文件时发生错误。";
   const actions = [
     `<button type="button" class="primary-button" data-action="preview-open">${icon("external")}<span>使用默认应用打开</span></button>`,
-    `<button type="button" class="secondary-button" data-action="preview-reveal">${icon("locate")}<span>在资源管理器中显示</span></button>`,
+    `<button type="button" class="secondary-button" data-action="preview-reveal">${icon("locate")}<span>在${fileManagerName}中显示</span></button>`,
   ];
   if (canRetry) {
     actions.unshift(
@@ -1309,7 +1322,7 @@ function renderEmptyWorkspace() {
     <div class="empty-state file-empty">
       <div class="empty-illustration">${icon("folderOpen")}</div>
       <h3>选择文件夹开始浏览</h3>
-      <p>从左侧目录树选择磁盘或文件夹，内容会显示在这里。</p>
+      <p>从左侧目录树选择磁盘、挂载点或文件夹，内容会显示在这里。</p>
     </div>`;
   updateViewButtons();
   updateSidebarSelection();

@@ -26,10 +26,14 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Utility",
+    "shortDescription": "基于 Tauri 的桌面文件资源管理器",
+    "longDescription": "FileHub 是一个基于 Tauri 2 和原生 HTML / CSS / JavaScript 开发的桌面文件资源管理器，支持目录树浏览、文件预览与系统默认应用集成。",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
+      "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
     ]
