@@ -276,18 +276,43 @@ function showToast(message, type = "info") {
   });
 }
 
-function applyTheme(theme) {
+let themeSwitchVersion = 0;
+
+function applyTheme(theme, { animate = true } = {}) {
+  const root = document.documentElement;
   const resolved = theme === "dark" ? "dark" : "light";
-  document.documentElement.dataset.theme = resolved;
+  const changed = root.dataset.theme !== resolved;
+  const switchVersion = ++themeSwitchVersion;
+
+  if (changed && animate) {
+    root.classList.add("theme-switching");
+  }
+  root.dataset.theme = resolved;
   els.themeButton.innerHTML = icon(resolved === "dark" ? "sun" : "moon");
   els.themeButton.title = resolved === "dark" ? "切换为浅色主题" : "切换为深色主题";
   els.themeButton.setAttribute("aria-label", els.themeButton.title);
+
+  if (!changed || !animate) {
+    root.classList.remove("theme-switching");
+    return;
+  }
+
+  void root.offsetWidth;
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      if (switchVersion === themeSwitchVersion) {
+        root.classList.remove("theme-switching");
+      }
+    });
+  });
 }
 
 function initializeTheme() {
   const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(saved === "light" || saved === "dark" ? saved : prefersDark ? "dark" : "light");
+  applyTheme(saved === "light" || saved === "dark" ? saved : prefersDark ? "dark" : "light", {
+    animate: false,
+  });
 }
 
 function initializeView() {
@@ -761,6 +786,11 @@ function renderFolderHeading() {
 }
 
 function updateSelectionStatus() {
+  if (!state.currentFolder) {
+    els.selectionStatus.textContent = "未打开文件夹";
+    els.selectionStatus.removeAttribute("title");
+    return;
+  }
   const visibleCount = getVisibleEntries().length;
   if (!state.selected) {
     els.selectionStatus.textContent = `${visibleCount} 个项目`;
@@ -829,12 +859,7 @@ function renderPreviewEmpty() {
     <div class="empty-state">
       <div class="empty-illustration">${icon("image")}</div>
       <h3>选择文件以查看预览</h3>
-      <p>内置预览支持常见文本与图片格式；其他文件可交给系统默认应用打开。</p>
-      <div class="empty-hint-row">
-        <span class="hint-chip">${icon("fileText")}文本</span>
-        <span class="hint-chip">${icon("image")}图片</span>
-        <span class="hint-chip">${icon("external")}默认应用</span>
-      </div>
+      <p>支持常见文本与图片，其他文件可交给系统默认应用打开。</p>
     </div>`;
 }
 
@@ -1071,12 +1096,17 @@ function clearFilter({ focus = false } = {}) {
   if (focus) els.filterInput.focus();
 }
 
+function setFilterAvailability(enabled) {
+  els.filterInput.disabled = !enabled;
+  els.filterInput.placeholder = enabled ? "筛选当前文件夹" : "请先选择文件夹";
+  els.filterInput.closest(".filter-box").classList.toggle("is-disabled", !enabled);
+}
+
 async function navigateFolder(rawPath, options = {}) {
   const target = normalizePath(rawPath);
   const {
     historyMode: requestedHistoryMode = "push",
     selectPath = null,
-    autoSelect = true,
     silent = false,
   } = options;
   const historyMode = requestedHistoryMode === "push" && samePath(target, state.currentFolder)
@@ -1106,6 +1136,7 @@ async function navigateFolder(rawPath, options = {}) {
     state.entries = entries;
     state.filter = "";
     els.filterInput.value = "";
+    setFilterAvailability(true);
     renderBreadcrumb();
     renderFolderHeading();
     renderFileList();
@@ -1116,13 +1147,6 @@ async function navigateFolder(rawPath, options = {}) {
     const retained = selectPath ? entries.find((entry) => samePath(entry.path, selectPath)) : null;
     if (retained) {
       selectEntry(retained, { scroll: true });
-    } else if (autoSelect) {
-      const firstFile = entries.find((entry) => !entry.isDir);
-      if (firstFile) {
-        selectEntry(firstFile, { scroll: false });
-      } else {
-        clearSelection();
-      }
     } else {
       clearSelection();
     }
@@ -1145,7 +1169,7 @@ async function goBack() {
   state.historyIndex = targetIndex;
   updateNavigationControls();
   const target = state.history[state.historyIndex];
-  const success = await navigateFolder(target, { historyMode: "none", autoSelect: true });
+  const success = await navigateFolder(target, { historyMode: "none" });
   if (!success && state.historyIndex === targetIndex) {
     state.historyIndex = previousIndex;
     updateNavigationControls();
@@ -1159,7 +1183,7 @@ async function goForward() {
   state.historyIndex = targetIndex;
   updateNavigationControls();
   const target = state.history[state.historyIndex];
-  const success = await navigateFolder(target, { historyMode: "none", autoSelect: true });
+  const success = await navigateFolder(target, { historyMode: "none" });
   if (!success && state.historyIndex === targetIndex) {
     state.historyIndex = previousIndex;
     updateNavigationControls();
@@ -1169,7 +1193,7 @@ async function goForward() {
 async function goUp() {
   if (!state.currentFolder) return;
   const parent = getParentPath(state.currentFolder);
-  if (parent) await navigateFolder(parent, { historyMode: "push", autoSelect: true });
+  if (parent) await navigateFolder(parent, { historyMode: "push" });
 }
 
 async function refreshCurrentFolder() {
@@ -1180,7 +1204,6 @@ async function refreshCurrentFolder() {
   await navigateFolder(state.currentFolder, {
     historyMode: "replace",
     selectPath: state.selected?.path || null,
-    autoSelect: false,
     silent: true,
   });
 }
@@ -1198,7 +1221,7 @@ async function handlePrimaryAction() {
   const entry = state.selected;
   if (!entry) return;
   if (entry.isDir) {
-    await navigateFolder(entry.path, { historyMode: "push", autoSelect: true });
+    await navigateFolder(entry.path, { historyMode: "push" });
   } else {
     await openEntry(entry.path);
   }
@@ -1241,6 +1264,7 @@ function renderInitialLoadError(message) {
   state.entries = [];
   state.selected = null;
   state.breadcrumbs = [];
+  setFilterAvailability(false);
   els.topbarLocation.textContent = "未连接文件系统";
   els.breadcrumb.innerHTML = "";
   els.folderTitle.textContent = "无法加载文件夹";
@@ -1257,6 +1281,40 @@ function renderInitialLoadError(message) {
       </div>
     </div>`;
   updateNavigationControls();
+  updatePreviewHeader("未选择文件");
+  updatePreviewActions();
+  renderPreviewEmpty();
+}
+
+function renderEmptyWorkspace() {
+  state.navToken += 1;
+  setNavigationLoading(false);
+  state.currentFolder = null;
+  state.entries = [];
+  state.selected = null;
+  state.filter = "";
+  state.breadcrumbs = [];
+  state.history = [];
+  state.historyIndex = -1;
+  els.filterInput.value = "";
+  setFilterAvailability(false);
+  renderBreadcrumb();
+  els.topbarLocation.textContent = "未打开文件夹";
+  els.topbarLocation.removeAttribute("title");
+  els.folderTitle.textContent = "未打开文件夹";
+  els.folderTitle.removeAttribute("title");
+  els.folderSummary.textContent = "从左侧目录树选择位置开始浏览";
+  els.filterStatus.textContent = "";
+  els.fileArea.innerHTML = `
+    <div class="empty-state file-empty">
+      <div class="empty-illustration">${icon("folderOpen")}</div>
+      <h3>选择文件夹开始浏览</h3>
+      <p>从左侧目录树选择磁盘或文件夹，内容会显示在这里。</p>
+    </div>`;
+  updateViewButtons();
+  updateSidebarSelection();
+  updateNavigationControls();
+  updateSelectionStatus();
   updatePreviewHeader("未选择文件");
   updatePreviewActions();
   renderPreviewEmpty();
@@ -1284,14 +1342,11 @@ async function initializeLocations() {
     };
     renderTree();
 
-    const initial = state.locations.quickAccess.find((item) => item.icon === "home")
-      || state.locations.quickAccess[0]
-      || state.locations.drives[0];
-    if (!initial) {
+    if (!state.locations.quickAccess.length && !state.locations.drives.length) {
       renderInitialLoadError("未找到可访问的磁盘或用户文件夹。");
       return;
     }
-    await navigateFolder(initial.path, { historyMode: "push", autoSelect: true });
+    renderEmptyWorkspace();
   } catch (error) {
     renderInitialLoadError(messageOf(error));
     showToast(messageOf(error), "error");
@@ -1313,7 +1368,7 @@ function bindTreeEvents() {
     const quickButton = event.target.closest(".quick-item");
     if (quickButton) {
       const location = state.locations.quickAccess.find((item) => pathKey(item.path) === quickButton.dataset.quickKey);
-      if (location) navigateFolder(location.path, { historyMode: "push", autoSelect: true });
+      if (location) navigateFolder(location.path, { historyMode: "push" });
       return;
     }
 
@@ -1324,7 +1379,7 @@ function bindTreeEvents() {
       if (node.kind === "computer") {
         toggleComputerNode();
       } else {
-        navigateFolder(node.path, { historyMode: "push", autoSelect: true });
+        navigateFolder(node.path, { historyMode: "push" });
       }
     }
   });
@@ -1360,7 +1415,7 @@ function bindFileEvents() {
     const entry = state.entries[Number(item.dataset.index)];
     if (!entry) return;
     if (entry.isDir) {
-      navigateFolder(entry.path, { historyMode: "push", autoSelect: true });
+      navigateFolder(entry.path, { historyMode: "push" });
     } else {
       openEntry(entry.path);
     }
@@ -1439,7 +1494,7 @@ function bindGlobalEvents() {
     const button = event.target.closest("[data-breadcrumb-index]");
     if (!button) return;
     const segment = state.breadcrumbs[Number(button.dataset.breadcrumbIndex)];
-    if (segment) navigateFolder(segment.path, { historyMode: "push", autoSelect: true });
+    if (segment) navigateFolder(segment.path, { historyMode: "push" });
   });
 
   window.addEventListener("keydown", (event) => {

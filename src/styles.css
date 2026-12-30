@@ -94,6 +94,12 @@
   --window-frame: rgba(255, 255, 255, 0.11);
 }
 
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -809,6 +815,11 @@ html.is-maximized .app-shell {
   transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
 }
 
+.filter-box.is-disabled {
+  opacity: 0.58;
+  pointer-events: none;
+}
+
 .filter-box:focus-within {
   border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
   background: var(--bg-surface-solid);
@@ -1381,23 +1392,6 @@ p {
   justify-content: center;
   gap: 7px;
   margin-top: 17px;
-}
-
-.hint-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-subtle);
-  color: var(--text-secondary);
-  font-size: 10.5px;
-}
-
-.hint-chip .ui-icon {
-  width: 13px;
-  height: 13px;
 }
 
 .preview-animation {

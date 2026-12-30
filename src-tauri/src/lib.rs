@@ -90,7 +90,7 @@ fn entry_is_hidden(_metadata: Option<&fs::Metadata>, name: &str) -> bool {
 
 fn directory_has_children(path: &Path) -> bool {
     fs::read_dir(path)
-        .map(|mut entries| entries.flatten().next().is_some())
+        .map(|entries| entries.flatten().next().is_some())
         .unwrap_or(false)
 }
 
