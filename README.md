@@ -91,6 +91,29 @@ cargo tauri build --bundles appimage
 
 如果系统缺少 FUSE 2 运行库，可用 `./FileHub_0.1.0_amd64.AppImage --appimage-extract-and-run` 启动 AppImage。
 
+## GitHub Actions 自动化构建
+
+仓库内置两条 GitHub Actions 工作流：
+
+- `.github/workflows/ci.yml`：在推送到 `master` / `main`、创建 Pull Request 或手动触发时，于 Windows 与 Linux 双平台执行前端语法检查、配置校验、Rust 格式检查、Clippy 与测试。
+- `.github/workflows/release.yml`：推送 `v*` 标签或手动触发时，构建 Windows x64（MSI、NSIS 安装程序）与 Linux x64（deb、AppImage），生成 `SHA256SUMS.txt`，并创建或更新对应的 GitHub Release。
+
+发布新版本的步骤：
+
+1. 同步修改 `src-tauri/Cargo.toml` 与 `src-tauri/tauri.conf.json` 中的 `version`，提交并推送到远端。
+2. 创建与版本一致的标签并推送，例如：
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+3. 等待 `Release` 工作流完成，在仓库的 Releases 页面下载安装包。
+
+也可以在 Actions 的 `Release` 工作流中点击 **Run workflow**，填写已有标签后重新构建并发布。标签必须与两个版本字段一致，否则工作流会在发布前校验阶段失败。
+
+当前未配置代码签名，Windows 安装包首次运行时可能触发 SmartScreen 提示；Linux 安装包请根据发行版要求授予可执行权限。
+
 ## 后端命令
 
 | 命令 | 作用 |
