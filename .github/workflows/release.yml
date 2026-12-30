@@ -140,14 +140,28 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: 生成 SHA-256 校验文件
+      - name: 整理安装包并生成校验文件
         shell: bash
         run: |
           set -euo pipefail
-          cd dist
-          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' \
-            | sort \
-            | xargs -d '\n' sha256sum > SHA256SUMS.txt
+          mkdir -p release-assets
+          find dist -type f ! -name 'SHA256SUMS.txt' -exec cp -t release-assets -- {} +
+
+          for pattern in '*.msi' '*.exe' '*.deb' '*.AppImage'; do
+            if ! compgen -G "release-assets/$pattern" > /dev/null; then
+              echo "::error::未找到预期安装包：$pattern"
+              find release-assets -maxdepth 1 -type f -printf '%f\n'
+              exit 1
+            fi
+          done
+
+          (
+            cd release-assets
+            find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' \
+              | sort \
+              | xargs -d '\n' sha256sum > SHA256SUMS.txt
+          )
+          ls -lh release-assets
 
       - name: 创建或更新 GitHub Release
         shell: bash
@@ -157,9 +171,12 @@ jobs:
           RELEASE_TAG: ${{ needs.verify.outputs.tag }}
         run: |
           set -euo pipefail
-          mapfile -t assets < <(find dist -maxdepth 1 -type f -print | sort)
+          mapfile -t assets < <(find release-assets -maxdepth 1 -type f -print | sort)
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+            if [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == "true" ]]; then
+              gh release edit "$RELEASE_TAG" --draft=false
+            fi
           else
             gh release create "$RELEASE_TAG" "${assets[@]}" \
               --title "FileHub $RELEASE_TAG" \
